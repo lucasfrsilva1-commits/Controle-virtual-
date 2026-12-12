@@ -63,12 +63,12 @@ class MainActivity : Activity() {
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
 
-    private fun holdKeyBtn(text: String, code: Int, color: String = "#37474F"): TextView {
+    private fun dpadBtn(text: String, usage: Int, color: String = "#3F51B5"): TextView {
         var repeat: Runnable? = null
         return key(text, color, {
-            hid.tapKey(code)
+            hid.tapConsumer(usage)
             val r = object : Runnable {
-                override fun run() { hid.tapKey(code); handler.postDelayed(this, 110) }
+                override fun run() { hid.tapConsumer(usage); handler.postDelayed(this, 130) }
             }
             repeat = r
             handler.postDelayed(r, 450)
@@ -76,6 +76,12 @@ class MainActivity : Activity() {
             repeat?.let { handler.removeCallbacks(it) }
             repeat = null
         })
+    }
+
+    private fun okBtn(): TextView = tapKeyBtn("OK", "#2E7D32") {
+        // padrão: "Selecionar" de controle remoto; se não funcionar, usa Enter
+        if (getSharedPreferences("ctrl", MODE_PRIVATE).getBoolean("okEnter", false)) hid.tapKey(0x28)
+        else hid.tapConsumer(0x41)
     }
 
     private fun holdMedia(text: String, usage: Int) =
@@ -129,15 +135,24 @@ class MainActivity : Activity() {
         col.addView(row(bConn, bVis, bLock, h = 52))
 
         // setas + OK
-        col.addView(row(spacer(), holdKeyBtn("▲", 0x52, "#3F51B5"), spacer(), h = 72))
-        col.addView(row(holdKeyBtn("◀", 0x50, "#3F51B5"), holdKeyBtn("OK", 0x28, "#2E7D32"), holdKeyBtn("▶", 0x4F, "#3F51B5"), h = 72))
-        col.addView(row(spacer(), holdKeyBtn("▼", 0x51, "#3F51B5"), spacer(), h = 72))
+        col.addView(row(spacer(), dpadBtn("▲", 0x42), spacer(), h = 72))
+        col.addView(row(dpadBtn("◀", 0x44), okBtn(), dpadBtn("▶", 0x45), h = 72))
+        col.addView(row(spacer(), dpadBtn("▼", 0x43), spacer(), h = 72))
+        val bOk = Button(this); bOk.isAllCaps = false
+        val sp0 = getSharedPreferences("ctrl", MODE_PRIVATE)
+        fun okText() = if (sp0.getBoolean("okEnter", false)) "OK usa: Enter (toque para trocar)" else "OK usa: Selecionar (toque para trocar)"
+        bOk.text = okText()
+        bOk.setOnClickListener {
+            sp0.edit().putBoolean("okEnter", !sp0.getBoolean("okEnter", false)).apply()
+            bOk.text = okText()
+        }
+        col.addView(bOk)
 
         // navegação
         col.addView(row(
             tapKeyBtn("Voltar") { hid.tapConsumer(0x224) },
             tapKeyBtn("Início") { hid.tapConsumer(0x223) },
-            tapKeyBtn("Menu") { hid.tapKey(0x65) }
+            tapKeyBtn("Menu") { hid.tapConsumer(0x40) }
         ))
 
         // volume
