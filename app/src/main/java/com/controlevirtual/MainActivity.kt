@@ -16,6 +16,7 @@ import android.widget.Toast
 class MainActivity : Activity() {
 
     private lateinit var status: TextView
+    private lateinit var hist: TextView
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -37,6 +38,8 @@ class MainActivity : Activity() {
         col.addView(label("Controle Virtual", 28f, true))
         status = label("", 20f, true)
         col.addView(status)
+        hist = label("", 12f)
+        col.addView(hist)
 
         col.addView(label("Opção 1 — Modo simples (recomendado)", 18f, true))
         col.addView(
@@ -101,6 +104,23 @@ class MainActivity : Activity() {
         val ok = on || sOn
         status.text = if (on) "✔ ATIVO (modo completo)" else if (sOn) "✔ ATIVO (modo simples)" else "✖ Desligado"
         status.setTextColor(Color.parseColor(if (ok) "#2E7D32" else "#C62828"))
+        try {
+            val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+            val last = am.getHistoricalProcessExitReasons(packageName, 0, 3)
+            val names = mapOf(
+                1 to "saiu sozinho", 2 to "fechado pelo sistema", 3 to "erro (sinal)", 4 to "erro (crash)",
+                5 to "erro (travou)", 6 to "sistema (sem memória)", 7 to "Android matou (permissão)",
+                8 to "memória baixa", 9 to "app fechado pelo usuário", 10 to "mudou permissão",
+                11 to "usuário parou", 12 to "dependência", 13 to "outros", 14 to "erro (zigoto)",
+                15 to "interrompido"
+            )
+            hist.text = if (last.isEmpty()) "Último fechamento do app: nenhum registro"
+            else "Últimos fechamentos do app:\n" + last.joinToString("\n") {
+                "• " + (names[it.reason] ?: "motivo ${it.reason}") + " — " + (it.description ?: "")
+            }
+        } catch (_: Exception) {
+            hist.text = ""
+        }
     }
 
     private fun startSimple() {
@@ -123,6 +143,16 @@ class MainActivity : Activity() {
             return
         }
         getSharedPreferences("ctrl", MODE_PRIVATE).edit().putBoolean("simple", true).apply()
+        try {
+            val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+            if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+                startActivity(
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        android.net.Uri.parse("package:$packageName"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        } catch (_: Exception) {}
         try { startForegroundService(Intent(this, SimpleService::class.java)) } catch (_: Exception) {}
         onResume()
         Toast.makeText(this, "Bolinha ligada!", Toast.LENGTH_SHORT).show()
