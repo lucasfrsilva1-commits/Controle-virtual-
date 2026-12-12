@@ -110,23 +110,30 @@ class FloatingPanel(
         panel = null
     }
 
+    private var savedX = 0
+    private var savedY = 0
+
     private fun togglePanel(content: (() -> View)? = null) {
         val b = box ?: return
-        panel?.let { b.removeView(it) }
+        val p = params ?: return
         val wasOpen = panel != null
+        panel?.let { b.removeView(it) }
         panel = null
-        if (wasOpen && content == null) return
+        if (wasOpen && content == null) {
+            // fechou: volta a bolinha para onde estava
+            p.x = savedX; p.y = savedY
+            try { wm?.updateViewLayout(b, p) } catch (_: Exception) {}
+            return
+        }
+        if (!wasOpen) { savedX = p.x; savedY = p.y }
+        // antes de abrir, afasta da borda para o painel caber inteiro
+        val dm = ctx.resources.displayMetrics
+        p.x = minOf(p.x, maxOf(0, dm.widthPixels - dp(310)))
+        p.y = minOf(p.y, maxOf(0, dm.heightPixels - dp(330)))
+        try { wm?.updateViewLayout(b, p) } catch (_: Exception) {}
         val pn = (content ?: { buildPanel() })()
         panel = pn
         b.addView(pn)
-        b.post {
-            val p = params ?: return@post
-            val screenH = ctx.resources.displayMetrics.heightPixels
-            val screenW = ctx.resources.displayMetrics.widthPixels
-            if (p.y + b.height > screenH) p.y = maxOf(0, screenH - b.height)
-            if (p.x + b.width > screenW) p.x = maxOf(0, screenW - b.width)
-            try { wm?.updateViewLayout(b, p) } catch (_: Exception) {}
-        }
     }
 
     private fun chip(text: String, onClick: () -> Unit): TextView {
