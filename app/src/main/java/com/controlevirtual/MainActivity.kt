@@ -170,16 +170,6 @@ class MainActivity : Activity() {
             return
         }
         getSharedPreferences("ctrl", MODE_PRIVATE).edit().putBoolean("simple", true).apply()
-        try {
-            val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
-            if (!pm.isIgnoringBatteryOptimizations(packageName)) {
-                startActivity(
-                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                        android.net.Uri.parse("package:$packageName"))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            }
-        } catch (_: Exception) {}
         try { startForegroundService(Intent(this, SimpleService::class.java)) } catch (_: Exception) {}
         onResume()
         Toast.makeText(this, "Bolinha ligada!", Toast.LENGTH_SHORT).show()
