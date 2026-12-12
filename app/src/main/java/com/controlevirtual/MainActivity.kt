@@ -54,8 +54,22 @@ class MainActivity : Activity() {
     private fun tapKeyBtn(text: String, color: String = "#37474F", action: () -> Unit) =
         key(text, color, { action() })
 
-    private fun holdKeyBtn(text: String, code: Int, color: String = "#37474F") =
-        key(text, color, { hid.keyDown(code) }, { hid.keyUp() })
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun holdKeyBtn(text: String, code: Int, color: String = "#37474F"): TextView {
+        var repeat: Runnable? = null
+        return key(text, color, {
+            hid.tapKey(code)
+            val r = object : Runnable {
+                override fun run() { hid.tapKey(code); handler.postDelayed(this, 110) }
+            }
+            repeat = r
+            handler.postDelayed(r, 450)
+        }, {
+            repeat?.let { handler.removeCallbacks(it) }
+            repeat = null
+        })
+    }
 
     private fun holdMedia(text: String, usage: Int) =
         key(text, "#37474F", { hid.consumerDown(usage) }, { hid.consumerUp() })
@@ -141,8 +155,8 @@ class MainActivity : Activity() {
         scroll.setTextColor(Color.WHITE)
         scroll.gravity = Gravity.CENTER
         scroll.background = shape("#263238", 14)
-        pad.addView(touchpad, LinearLayout.LayoutParams(0, dp(200), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
-        pad.addView(scroll, LinearLayout.LayoutParams(dp(56), dp(200)).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+        pad.addView(touchpad, LinearLayout.LayoutParams(0, dp(260), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+        pad.addView(scroll, LinearLayout.LayoutParams(dp(56), dp(260)).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
         col.addView(pad)
         setupTouchpad(touchpad)
         setupScroll(scroll)
@@ -187,16 +201,50 @@ class MainActivity : Activity() {
     // ---- touchpad ----
     private fun setupTouchpad(v: View) {
         var lx = 0f; var ly = 0f; var sx = 0f; var sy = 0f; var t0 = 0L; var moved = false
+        var remX = 0f; var remY = 0f
+        var vx = 0f; var vy = 0f; var lt = 0L
+        var glide: Runnable? = null
+
+        fun move(dx: Float, dy: Float) {
+            val sp = kotlin.math.sqrt(dx * dx + dy * dy)
+            val k = 2.2f + minOf(sp / 6f, 5f)          // quanto mais rápido, mais longe vai
+            remX += dx * k; remY += dy * k
+            val ix = remX.toInt(); val iy = remY.toInt()
+            remX -= ix; remY -= iy
+            if (ix != 0 || iy != 0) hid.mouse(0, ix, iy)
+        }
+
         v.setOnTouchListener { _, e ->
             when (e.action) {
-                MotionEvent.ACTION_DOWN -> { lx = e.x; ly = e.y; sx = e.x; sy = e.y; t0 = e.eventTime; moved = false }
+                MotionEvent.ACTION_DOWN -> {
+                    glide?.let { handler.removeCallbacks(it) }
+                    lx = e.x; ly = e.y; sx = e.x; sy = e.y; t0 = e.eventTime; lt = e.eventTime
+                    moved = false; vx = 0f; vy = 0f
+                }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = ((e.x - lx) * 1.8f).toInt()
-                    val dy = ((e.y - ly) * 1.8f).toInt()
-                    if (dx != 0 || dy != 0) { hid.mouse(0, dx, dy); lx = e.x; ly = e.y }
+                    val dx = e.x - lx; val dy = e.y - ly
+                    val dt = maxOf(1L, e.eventTime - lt).toFloat()
+                    vx = dx / dt * 16f; vy = dy / dt * 16f   // movimento por "quadro"
+                    move(dx, dy)
+                    lx = e.x; ly = e.y; lt = e.eventTime
                     if (abs(e.x - sx) > dp(8) || abs(e.y - sy) > dp(8)) moved = true
                 }
-                MotionEvent.ACTION_UP -> if (!moved && e.eventTime - t0 < 250) hid.click(1)
+                MotionEvent.ACTION_UP -> {
+                    if (!moved && e.eventTime - t0 < 250) hid.click(1)
+                    else if (abs(vx) + abs(vy) > 4f) {
+                        // deslize: o cursor continua andando e vai freando
+                        var gx = vx; var gy = vy
+                        val g = object : Runnable {
+                            override fun run() {
+                                move(gx, gy)
+                                gx *= 0.92f; gy *= 0.92f
+                                if (abs(gx) + abs(gy) > 0.8f) handler.postDelayed(this, 16)
+                            }
+                        }
+                        glide = g
+                        handler.post(g)
+                    }
+                }
             }
             true
         }
