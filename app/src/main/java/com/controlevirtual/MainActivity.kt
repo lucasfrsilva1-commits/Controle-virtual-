@@ -77,6 +77,33 @@ class MainActivity : Activity() {
         open.setOnClickListener { openAccessibility() }
         col.addView(open)
 
+        col.addView(label("Teste de ADB pela rede", 18f, true))
+        val adbRes = label("Toque para ver se o projetor aceita ADB pelo Wi-Fi (porta 5555).", 14f)
+        val adb = Button(this)
+        adb.text = "Testar ADB pela rede"
+        adb.isAllCaps = false
+        adb.setOnClickListener {
+            adbRes.text = "Testando..."
+            Thread {
+                val sb = StringBuilder()
+                val hosts = mutableListOf("127.0.0.1")
+                try {
+                    for (ni in java.net.NetworkInterface.getNetworkInterfaces()) for (a in ni.inetAddresses)
+                        if (!a.isLoopbackAddress && a is java.net.Inet4Address) hosts.add(a.hostAddress!!)
+                } catch (_: Exception) {}
+                for (h in hosts) {
+                    var ok = false
+                    try {
+                        java.net.Socket().use { it.connect(java.net.InetSocketAddress(h, 5555), 1500); ok = true }
+                    } catch (_: Exception) {}
+                    sb.append(if (ok) "✔ ABERTA em $h:5555\n" else "✖ fechada em $h:5555\n")
+                }
+                runOnUiThread { adbRes.text = sb.toString() }
+            }.start()
+        }
+        col.addView(adb)
+        col.addView(adbRes)
+
         col.addView(label("O que o painel faz", 18f, true))
         col.addView(
             label(
