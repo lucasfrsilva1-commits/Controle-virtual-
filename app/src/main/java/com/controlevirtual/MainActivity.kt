@@ -21,11 +21,18 @@ import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.abs
 
+class LockScroll(c: android.content.Context) : ScrollView(c) {
+    var locked = false
+    override fun onInterceptTouchEvent(e: MotionEvent) = if (locked) false else super.onInterceptTouchEvent(e)
+    override fun onTouchEvent(e: MotionEvent) = if (locked) false else super.onTouchEvent(e)
+}
+
 @SuppressLint("MissingPermission", "ClickableViewAccessibility")
 class MainActivity : Activity() {
 
     private lateinit var hid: HidController
     private lateinit var status: TextView
+    private val sv by lazy { LockScroll(this) }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -43,7 +50,7 @@ class MainActivity : Activity() {
         t.background = shape(color)
         t.setOnTouchListener { v, e ->
             when (e.action) {
-                MotionEvent.ACTION_DOWN -> { v.alpha = 0.6f; down() }
+                MotionEvent.ACTION_DOWN -> { v.parent.requestDisallowInterceptTouchEvent(true); v.alpha = 0.6f; down() }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.alpha = 1f; up() }
             }
             true
@@ -114,7 +121,12 @@ class MainActivity : Activity() {
                     .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 180)
             )
         }
-        col.addView(row(bConn, bVis, h = 52))
+        val bLock = Button(this); bLock.text = "🔓 Rolar"; bLock.isAllCaps = false
+        bLock.setOnClickListener {
+            sv.locked = !sv.locked
+            bLock.text = if (sv.locked) "🔒 Travada" else "🔓 Rolar"
+        }
+        col.addView(row(bConn, bVis, bLock, h = 52))
 
         // setas + OK
         col.addView(row(spacer(), holdKeyBtn("▲", 0x52, "#3F51B5"), spacer(), h = 72))
@@ -181,7 +193,6 @@ class MainActivity : Activity() {
             tapKeyBtn("Tab") { hid.tapKey(0x2B) }
         ))
 
-        val sv = ScrollView(this)
         sv.setBackgroundColor(Color.parseColor("#101820"))
         sv.addView(col)
         setContentView(sv)
@@ -214,7 +225,8 @@ class MainActivity : Activity() {
             if (ix != 0 || iy != 0) hid.mouse(0, ix, iy)
         }
 
-        v.setOnTouchListener { _, e ->
+        v.setOnTouchListener { vv, e ->
+            if (e.action == MotionEvent.ACTION_DOWN) vv.parent.requestDisallowInterceptTouchEvent(true)
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     glide?.let { handler.removeCallbacks(it) }
@@ -252,7 +264,8 @@ class MainActivity : Activity() {
 
     private fun setupScroll(v: View) {
         var ly = 0f
-        v.setOnTouchListener { _, e ->
+        v.setOnTouchListener { vv, e ->
+            if (e.action == MotionEvent.ACTION_DOWN) vv.parent.requestDisallowInterceptTouchEvent(true)
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> ly = e.y
                 MotionEvent.ACTION_MOVE -> {

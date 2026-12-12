@@ -117,7 +117,11 @@ class HidController(private val ctx: Context, private val onState: (String) -> U
     private fun send(id: Int, data: ByteArray) {
         val h = hid ?: return
         val d = host ?: return
-        try { h.sendReport(d, id, data) } catch (_: Exception) {}
+        try {
+            if (!h.sendReport(d, id, data) && id == 1) onState("Falha ao enviar tecla")
+        } catch (e: Exception) {
+            onState("Erro ao enviar: " + e.message)
+        }
     }
 
     // ---- teclado ----
