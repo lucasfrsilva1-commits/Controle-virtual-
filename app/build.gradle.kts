@@ -9,7 +9,7 @@ android {
 
     defaultConfig {
         applicationId = "com.controlevirtual"
-        minSdk = 26
+        minSdk = 28
         targetSdk = 34
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1) + 100
         versionName = "1.0"

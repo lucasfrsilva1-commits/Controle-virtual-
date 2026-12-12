@@ -1,194 +1,271 @@
 package com.controlevirtual
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
-import android.content.ComponentName
+import android.app.AlertDialog
+import android.bluetooth.BluetoothAdapter
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
+import kotlin.math.abs
 
+@SuppressLint("MissingPermission", "ClickableViewAccessibility")
 class MainActivity : Activity() {
 
+    private lateinit var hid: HidController
     private lateinit var status: TextView
-    private lateinit var hist: TextView
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun label(text: String, size: Float = 16f, bold: Boolean = false, color: String = "#222222") =
-        TextView(this).apply {
-            this.text = text
-            textSize = size
-            setTextColor(Color.parseColor(color))
-            if (bold) setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(8), 0, dp(4))
+    private fun shape(color: String, r: Int = 12): GradientDrawable =
+        GradientDrawable().apply { setColor(Color.parseColor(color)); cornerRadius = dp(r).toFloat() }
+
+    /** Botão que "segura" enquanto o dedo está em cima (igual tecla de verdade). */
+    private fun key(text: String, color: String = "#37474F", down: () -> Unit, up: () -> Unit = {}): TextView {
+        val t = TextView(this)
+        t.text = text
+        t.textSize = 18f
+        t.setTextColor(Color.WHITE)
+        t.setTypeface(null, android.graphics.Typeface.BOLD)
+        t.gravity = Gravity.CENTER
+        t.background = shape(color)
+        t.setOnTouchListener { v, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> { v.alpha = 0.6f; down() }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.alpha = 1f; up() }
+            }
+            true
         }
+        return t
+    }
+
+    private fun tapKeyBtn(text: String, color: String = "#37474F", action: () -> Unit) =
+        key(text, color, { action() })
+
+    private fun holdKeyBtn(text: String, code: Int, color: String = "#37474F") =
+        key(text, color, { hid.keyDown(code) }, { hid.keyUp() })
+
+    private fun holdMedia(text: String, usage: Int) =
+        key(text, "#37474F", { hid.consumerDown(usage) }, { hid.consumerUp() })
+
+    private fun row(vararg items: View, h: Int = 60): LinearLayout {
+        val r = LinearLayout(this)
+        r.orientation = LinearLayout.HORIZONTAL
+        for (i in items) {
+            val lp = LinearLayout.LayoutParams(0, dp(h), 1f)
+            lp.setMargins(dp(4), dp(4), dp(4), dp(4))
+            r.addView(i, lp)
+        }
+        return r
+    }
+
+    private fun spacer(): View = View(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.parseColor("#101820")
+
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
-        col.setPadding(dp(20), dp(24), dp(20), dp(24))
+        col.setPadding(dp(12), dp(16), dp(12), dp(24))
+        col.setBackgroundColor(Color.parseColor("#101820"))
 
-        col.addView(label("Controle Virtual", 28f, true))
-        status = label("", 20f, true)
+        status = TextView(this)
+        status.textSize = 16f
+        status.setTextColor(Color.WHITE)
+        status.setTypeface(null, android.graphics.Typeface.BOLD)
+        status.text = "Iniciando..."
+        status.setPadding(dp(4), 0, dp(4), dp(6))
         col.addView(status)
-        hist = label("", 12f)
-        col.addView(hist)
 
-        col.addView(label("Opção 1 — Modo simples (recomendado)", 18f, true))
-        col.addView(
-            label(
-                "1) Toque em \"Ligar modo simples\".\n" +
-                        "2) Se pedir, ligue \"Permitir sobre outros apps\" para o Controle Virtual e volte.\n" +
-                        "3) Toque de novo em \"Ligar modo simples\". Aparece a bolinha."
+        // conexão
+        val bConn = Button(this); bConn.text = "Escolher projetor"; bConn.isAllCaps = false
+        bConn.setOnClickListener { chooseHost() }
+        val bVis = Button(this); bVis.text = "Parear (ficar visível)"; bVis.isAllCaps = false
+        bVis.setOnClickListener {
+            startActivity(
+                Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
+                    .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 180)
             )
-        )
-        val simple = Button(this)
-        simple.text = "Ligar modo simples"
-        simple.isAllCaps = false
-        simple.setOnClickListener { startSimple() }
-        col.addView(simple)
-        val stop = Button(this)
-        stop.text = "Desligar modo simples"
-        stop.isAllCaps = false
-        stop.setOnClickListener {
-            getSharedPreferences("ctrl", MODE_PRIVATE).edit().putBoolean("simple", false).apply()
-            stopService(Intent(this, SimpleService::class.java))
-            onResume()
         }
-        col.addView(stop)
+        col.addView(row(bConn, bVis, h = 52))
 
-        col.addView(label("Opção 2 — Modo completo (só se o aparelho tiver Acessibilidade)", 18f, true))
-        col.addView(
-            label(
-                "Toque em \"Abrir Acessibilidade\", procure \"Controle Flutuante\" e ligue a chave. " +
-                        "Libera também Voltar, Recentes, setas e Energia."
-            )
-        )
-        val open = Button(this)
-        open.text = "Abrir Acessibilidade"
-        open.isAllCaps = false
-        open.setOnClickListener { openAccessibility() }
-        col.addView(open)
+        // setas + OK
+        col.addView(row(spacer(), holdKeyBtn("▲", 0x52, "#3F51B5"), spacer(), h = 72))
+        col.addView(row(holdKeyBtn("◀", 0x50, "#3F51B5"), holdKeyBtn("OK", 0x28, "#2E7D32"), holdKeyBtn("▶", 0x4F, "#3F51B5"), h = 72))
+        col.addView(row(spacer(), holdKeyBtn("▼", 0x51, "#3F51B5"), spacer(), h = 72))
 
-        col.addView(label("Teste de ADB pela rede", 18f, true))
-        val adbRes = label("Toque para ver se o projetor aceita ADB pelo Wi-Fi (porta 5555).", 14f)
-        val adb = Button(this)
-        adb.text = "Testar ADB pela rede"
-        adb.isAllCaps = false
-        adb.setOnClickListener {
-            adbRes.text = "Testando..."
-            Thread {
-                val sb = StringBuilder()
-                val hosts = mutableListOf("127.0.0.1")
-                try {
-                    for (ni in java.net.NetworkInterface.getNetworkInterfaces()) for (a in ni.inetAddresses)
-                        if (!a.isLoopbackAddress && a is java.net.Inet4Address) hosts.add(a.hostAddress!!)
-                } catch (_: Exception) {}
-                for (h in hosts) {
-                    var ok = false
-                    try {
-                        java.net.Socket().use { it.connect(java.net.InetSocketAddress(h, 5555), 1500); ok = true }
-                    } catch (_: Exception) {}
-                    sb.append(if (ok) "✔ ABERTA em $h:5555\n" else "✖ fechada em $h:5555\n")
-                }
-                runOnUiThread { adbRes.text = sb.toString() }
-            }.start()
-        }
-        col.addView(adb)
-        col.addView(adbRes)
+        // navegação
+        col.addView(row(
+            tapKeyBtn("Voltar") { hid.tapConsumer(0x224) },
+            tapKeyBtn("Início") { hid.tapConsumer(0x223) },
+            tapKeyBtn("Menu") { hid.tapKey(0x65) }
+        ))
 
-        col.addView(label("O que o painel faz", 18f, true))
-        col.addView(
-            label(
-                "• Vol − / Vol + / Mudo\n" +
-                        "• Início e lista de Apps (nos dois modos)\n" +
-                        "• Só no modo completo: Voltar, Recentes,\n" +
-                        "• Setas ▲ ▼ ◀ ▶: rolam a tela (não são teclas de verdade)\n" +
-                        "• Energia: abre o menu de desligar/reiniciar, se o aparelho tiver\n" +
-                        "• Avisos e Print\n\n" +
-                        "Para desligar: use \"Desligar modo simples\" ou desligue na Acessibilidade.", 15f
-            )
-        )
+        // volume
+        col.addView(row(
+            holdMedia("Vol −", 0xEA),
+            tapKeyBtn("Mudo") { hid.tapConsumer(0xE2) },
+            holdMedia("Vol +", 0xE9)
+        ))
+
+        // mídia + energia
+        col.addView(row(
+            tapKeyBtn("⏮") { hid.tapConsumer(0xB6) },
+            tapKeyBtn("⏯") { hid.tapConsumer(0xCD) },
+            tapKeyBtn("⏭") { hid.tapConsumer(0xB5) },
+            tapKeyBtn("⏻", "#C62828") { hid.tapPower() }
+        ))
+
+        // mouse
+        col.addView(label("Mouse (arraste = mover, toque = clicar)"))
+        val pad = LinearLayout(this)
+        pad.orientation = LinearLayout.HORIZONTAL
+        val touchpad = View(this)
+        touchpad.background = shape("#1C2833", 14)
+        val scroll = TextView(this)
+        scroll.text = "↕"
+        scroll.textSize = 20f
+        scroll.setTextColor(Color.WHITE)
+        scroll.gravity = Gravity.CENTER
+        scroll.background = shape("#263238", 14)
+        pad.addView(touchpad, LinearLayout.LayoutParams(0, dp(200), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+        pad.addView(scroll, LinearLayout.LayoutParams(dp(56), dp(200)).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+        col.addView(pad)
+        setupTouchpad(touchpad)
+        setupScroll(scroll)
+        col.addView(row(
+            tapKeyBtn("Clique") { hid.click(1) },
+            tapKeyBtn("Clique direito") { hid.click(2) }
+        ))
+
+        // texto
+        col.addView(label("Digitar no projetor"))
+        val et = EditText(this)
+        et.setTextColor(Color.WHITE)
+        et.setHintTextColor(Color.GRAY)
+        et.hint = "Escreva aqui"
+        et.background = shape("#1C2833", 10)
+        et.setPadding(dp(12), dp(10), dp(12), dp(10))
+        col.addView(et, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        col.addView(row(
+            tapKeyBtn("Enviar texto", "#2E7D32") { hid.typeText(et.text.toString()); et.setText("") },
+            tapKeyBtn("Apagar") { hid.tapKey(0x2A) },
+            tapKeyBtn("Esc") { hid.tapKey(0x29) },
+            tapKeyBtn("Tab") { hid.tapKey(0x2B) }
+        ))
 
         val sv = ScrollView(this)
+        sv.setBackgroundColor(Color.parseColor("#101820"))
         sv.addView(col)
         setContentView(sv)
+
+        hid = HidController(this) { msg -> runOnUiThread { status.text = msg } }
+        hid.onReady = { runOnUiThread { autoConnect() } }
+        ensurePermissions()
     }
 
-    override fun onResume() {
-        super.onResume()
-        val cn = ComponentName(this, ControlService::class.java).flattenToString()
-        val on = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-            ?.contains(cn) == true
-        val sOn = getSharedPreferences("ctrl", MODE_PRIVATE).getBoolean("simple", false)
-        val ok = on || sOn
-        status.text = if (on) "✔ ATIVO (modo completo)" else if (sOn) "✔ ATIVO (modo simples)" else "✖ Desligado"
-        status.setTextColor(Color.parseColor(if (ok) "#2E7D32" else "#C62828"))
-        try {
-            val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
-            val last = am.getHistoricalProcessExitReasons(packageName, 0, 3)
-            val names = mapOf(
-                1 to "saiu sozinho", 2 to "fechado pelo sistema", 3 to "erro (sinal)", 4 to "erro (crash)",
-                5 to "erro (travou)", 6 to "sistema (sem memória)", 7 to "Android matou (permissão)",
-                8 to "memória baixa", 9 to "app fechado pelo usuário", 10 to "mudou permissão",
-                11 to "usuário parou", 12 to "dependência", 13 to "outros", 14 to "erro (zigoto)",
-                15 to "interrompido"
-            )
-            hist.text = if (last.isEmpty()) "Último fechamento do app: nenhum registro"
-            else "Últimos fechamentos do app:\n" + last.joinToString("\n") {
-                "• " + (names[it.reason] ?: "motivo ${it.reason}") + " — " + (it.description ?: "")
+    private fun label(t: String) = TextView(this).apply {
+        text = t
+        textSize = 13f
+        setTextColor(Color.parseColor("#B0BEC5"))
+        setPadding(dp(4), dp(10), dp(4), dp(2))
+    }
+
+    // ---- touchpad ----
+    private fun setupTouchpad(v: View) {
+        var lx = 0f; var ly = 0f; var sx = 0f; var sy = 0f; var t0 = 0L; var moved = false
+        v.setOnTouchListener { _, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> { lx = e.x; ly = e.y; sx = e.x; sy = e.y; t0 = e.eventTime; moved = false }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = ((e.x - lx) * 1.8f).toInt()
+                    val dy = ((e.y - ly) * 1.8f).toInt()
+                    if (dx != 0 || dy != 0) { hid.mouse(0, dx, dy); lx = e.x; ly = e.y }
+                    if (abs(e.x - sx) > dp(8) || abs(e.y - sy) > dp(8)) moved = true
+                }
+                MotionEvent.ACTION_UP -> if (!moved && e.eventTime - t0 < 250) hid.click(1)
             }
-        } catch (_: Exception) {
-            hist.text = ""
+            true
         }
     }
 
-    private fun startSimple() {
-        if (!Settings.canDrawOverlays(this)) {
-            val tries = listOf(
-                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")),
-                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION),
-                Intent(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS),
-                Intent(Settings.ACTION_APPLICATION_SETTINGS)
-            )
-            for (i in tries) {
-                try {
-                    startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    Toast.makeText(this, "Ligue a permissão para o Controle Virtual e volte.", Toast.LENGTH_LONG).show()
-                    return
-                } catch (_: Exception) {
+    private fun setupScroll(v: View) {
+        var ly = 0f
+        v.setOnTouchListener { _, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> ly = e.y
+                MotionEvent.ACTION_MOVE -> {
+                    val d = e.y - ly
+                    if (abs(d) > dp(14)) {
+                        hid.mouse(0, 0, 0, if (d > 0) -1 else 1)
+                        ly = e.y
+                    }
                 }
             }
-            Toast.makeText(this, "Este aparelho não tem a tela dessa permissão.", Toast.LENGTH_LONG).show()
-            return
+            true
         }
-        getSharedPreferences("ctrl", MODE_PRIVATE).edit().putBoolean("simple", true).apply()
-        try { startForegroundService(Intent(this, SimpleService::class.java)) } catch (_: Exception) {}
-        onResume()
-        Toast.makeText(this, "Bolinha ligada!", Toast.LENGTH_SHORT).show()
     }
 
-    private fun openAccessibility() {
-        val tries = listOf(
-            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
-            Intent().setComponent(ComponentName("com.android.settings", "com.android.settings.accessibility.AccessibilitySettings")),
-            Intent().setComponent(ComponentName("com.android.tv.settings", "com.android.tv.settings.accessibility.AccessibilityActivity")),
-            Intent(Settings.ACTION_SETTINGS)
-        )
-        for (i in tries) {
-            try {
-                startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    // ---- conexão ----
+    private fun ensurePermissions() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            val need = arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE)
+                .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+            if (need.isNotEmpty()) {
+                requestPermissions(need.toTypedArray(), 1)
                 return
-            } catch (_: Exception) {
             }
         }
-        Toast.makeText(this, "Não consegui abrir as configurações.", Toast.LENGTH_LONG).show()
+        hid.start()
+    }
+
+    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
+        super.onRequestPermissionsResult(code, perms, res)
+        if (res.isNotEmpty() && res.all { it == PackageManager.PERMISSION_GRANTED }) hid.start()
+        else status.text = "Precisa da permissão de Bluetooth"
+    }
+
+    private fun autoConnect() {
+        val last = getSharedPreferences("ctrl", MODE_PRIVATE).getString("host", null) ?: return
+        val d = hid.adapter?.bondedDevices?.firstOrNull { it.address == last } ?: return
+        hid.connect(d)
+    }
+
+    private fun chooseHost() {
+        val list = hid.adapter?.bondedDevices?.toList() ?: emptyList()
+        if (list.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Nenhum aparelho pareado")
+                .setMessage("Toque em \"Parear (ficar visível)\" e, no projetor, procure o Bluetooth e escolha este celular.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val names = list.map { (it.name ?: "Sem nome") + "\n" + it.address }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Escolha o projetor")
+            .setItems(names) { _, i ->
+                getSharedPreferences("ctrl", MODE_PRIVATE).edit().putString("host", list[i].address).apply()
+                hid.connect(list[i])
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    override fun onDestroy() {
+        hid.stop()
+        super.onDestroy()
     }
 }

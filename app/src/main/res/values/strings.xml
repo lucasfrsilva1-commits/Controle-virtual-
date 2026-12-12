@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="ctrl_desc">Mostra um botão flutuante com volume, voltar, início e outras ações, em cima de qualquer tela.</string>
+    <string name="app_name">Controle Virtual</string>
 </resources>
