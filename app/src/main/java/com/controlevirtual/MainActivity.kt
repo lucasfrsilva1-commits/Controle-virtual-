@@ -38,16 +38,36 @@ class MainActivity : Activity() {
         status = label("", 20f, true)
         col.addView(status)
 
-        col.addView(label("Como ativar:", 18f, true))
+        col.addView(label("Opção 1 — Modo simples (recomendado)", 18f, true))
         col.addView(
             label(
-                "1) Toque em \"Abrir Acessibilidade\" abaixo.\n" +
-                        "2) Procure \"Controle Flutuante\" e abra.\n" +
-                        "3) Ligue a chave e confirme.\n" +
-                        "4) Pronto: aparece uma bolinha na tela. Arraste para onde quiser e toque nela para abrir o painel."
+                "1) Toque em \"Ligar modo simples\".\n" +
+                        "2) Se pedir, ligue \"Permitir sobre outros apps\" para o Controle Virtual e volte.\n" +
+                        "3) Toque de novo em \"Ligar modo simples\". Aparece a bolinha."
             )
         )
+        val simple = Button(this)
+        simple.text = "Ligar modo simples"
+        simple.isAllCaps = false
+        simple.setOnClickListener { startSimple() }
+        col.addView(simple)
+        val stop = Button(this)
+        stop.text = "Desligar modo simples"
+        stop.isAllCaps = false
+        stop.setOnClickListener {
+            getSharedPreferences("ctrl", MODE_PRIVATE).edit().putBoolean("simple", false).apply()
+            stopService(Intent(this, SimpleService::class.java))
+            onResume()
+        }
+        col.addView(stop)
 
+        col.addView(label("Opção 2 — Modo completo (só se o aparelho tiver Acessibilidade)", 18f, true))
+        col.addView(
+            label(
+                "Toque em \"Abrir Acessibilidade\", procure \"Controle Flutuante\" e ligue a chave. " +
+                        "Libera também Voltar, Recentes, setas e Energia."
+            )
+        )
         val open = Button(this)
         open.text = "Abrir Acessibilidade"
         open.isAllCaps = false
@@ -58,11 +78,12 @@ class MainActivity : Activity() {
         col.addView(
             label(
                 "• Vol − / Vol + / Mudo\n" +
-                        "• Voltar, Início e Recentes\n" +
+                        "• Início e lista de Apps (nos dois modos)\n" +
+                        "• Só no modo completo: Voltar, Recentes,\n" +
                         "• Setas ▲ ▼ ◀ ▶: rolam a tela (não são teclas de verdade)\n" +
                         "• Energia: abre o menu de desligar/reiniciar, se o aparelho tiver\n" +
                         "• Avisos e Print\n\n" +
-                        "Para desligar: volte em Acessibilidade e desligue \"Controle Flutuante\".", 15f
+                        "Para desligar: use \"Desligar modo simples\" ou desligue na Acessibilidade.", 15f
             )
         )
 
@@ -76,8 +97,35 @@ class MainActivity : Activity() {
         val cn = ComponentName(this, ControlService::class.java).flattenToString()
         val on = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
             ?.contains(cn) == true
-        status.text = if (on) "✔ ATIVO" else "✖ Desligado"
-        status.setTextColor(Color.parseColor(if (on) "#2E7D32" else "#C62828"))
+        val sOn = getSharedPreferences("ctrl", MODE_PRIVATE).getBoolean("simple", false)
+        val ok = on || sOn
+        status.text = if (on) "✔ ATIVO (modo completo)" else if (sOn) "✔ ATIVO (modo simples)" else "✖ Desligado"
+        status.setTextColor(Color.parseColor(if (ok) "#2E7D32" else "#C62828"))
+    }
+
+    private fun startSimple() {
+        if (!Settings.canDrawOverlays(this)) {
+            val tries = listOf(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")),
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION),
+                Intent(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS),
+                Intent(Settings.ACTION_APPLICATION_SETTINGS)
+            )
+            for (i in tries) {
+                try {
+                    startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    Toast.makeText(this, "Ligue a permissão para o Controle Virtual e volte.", Toast.LENGTH_LONG).show()
+                    return
+                } catch (_: Exception) {
+                }
+            }
+            Toast.makeText(this, "Este aparelho não tem a tela dessa permissão.", Toast.LENGTH_LONG).show()
+            return
+        }
+        getSharedPreferences("ctrl", MODE_PRIVATE).edit().putBoolean("simple", true).apply()
+        try { startForegroundService(Intent(this, SimpleService::class.java)) } catch (_: Exception) {}
+        onResume()
+        Toast.makeText(this, "Bolinha ligada!", Toast.LENGTH_SHORT).show()
     }
 
     private fun openAccessibility() {
