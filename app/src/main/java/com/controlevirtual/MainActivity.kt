@@ -79,9 +79,12 @@ class MainActivity : Activity() {
     }
 
     private fun okBtn(): TextView = tapKeyBtn("OK", "#2E7D32") {
-        // padrão: "Selecionar" de controle remoto; se não funcionar, usa Enter
-        if (getSharedPreferences("ctrl", MODE_PRIVATE).getBoolean("okEnter", false)) hid.tapKey(0x28)
-        else hid.tapConsumer(0x41)
+        // 0 = Enter (padrão), 1 = Selecionar (controle remoto), 2 = Enter do teclado numérico
+        when (getSharedPreferences("ctrl", MODE_PRIVATE).getInt("okMode", 0)) {
+            1 -> hid.tapConsumer(0x41)
+            2 -> hid.tapKey(0x58)
+            else -> hid.tapKey(0x28)
+        }
     }
 
     private fun holdMedia(text: String, usage: Int) =
@@ -134,16 +137,24 @@ class MainActivity : Activity() {
         }
         col.addView(row(bConn, bVis, bLock, h = 52))
 
+        // energia: liga/desliga
+        col.addView(row(
+            tapKeyBtn("⏻ Ligar / Desligar", "#C62828") { hid.tapConsumer(0x30) },
+            tapKeyBtn("⏻ Power (sistema)", "#8E0000") { hid.tapPower() },
+            h = 64
+        ))
+
         // setas + OK
         col.addView(row(spacer(), dpadBtn("▲", 0x42), spacer(), h = 72))
         col.addView(row(dpadBtn("◀", 0x44), okBtn(), dpadBtn("▶", 0x45), h = 72))
         col.addView(row(spacer(), dpadBtn("▼", 0x43), spacer(), h = 72))
         val bOk = Button(this); bOk.isAllCaps = false
         val sp0 = getSharedPreferences("ctrl", MODE_PRIVATE)
-        fun okText() = if (sp0.getBoolean("okEnter", false)) "OK usa: Enter (toque para trocar)" else "OK usa: Selecionar (toque para trocar)"
+        val okNames = arrayOf("Enter", "Selecionar", "Enter numérico")
+        fun okText() = "OK usa: " + okNames[sp0.getInt("okMode", 0)] + " (toque para trocar)"
         bOk.text = okText()
         bOk.setOnClickListener {
-            sp0.edit().putBoolean("okEnter", !sp0.getBoolean("okEnter", false)).apply()
+            sp0.edit().putInt("okMode", (sp0.getInt("okMode", 0) + 1) % okNames.size).apply()
             bOk.text = okText()
         }
         col.addView(bOk)
@@ -166,8 +177,7 @@ class MainActivity : Activity() {
         col.addView(row(
             tapKeyBtn("⏮") { hid.tapConsumer(0xB6) },
             tapKeyBtn("⏯") { hid.tapConsumer(0xCD) },
-            tapKeyBtn("⏭") { hid.tapConsumer(0xB5) },
-            tapKeyBtn("⏻", "#C62828") { hid.tapPower() }
+            tapKeyBtn("⏭") { hid.tapConsumer(0xB5) }
         ))
 
         // mouse
